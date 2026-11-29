@@ -6,6 +6,18 @@ on:
   workflow_dispatch:          # 手動觸發
 
 jobs:
+  # 公開 repo 60 天沒有 commit，GitHub 會自動停用排程。
+  # 每次排程執行時重新 enable 自己，重置計時器（不產生 commit）。
+  keepalive:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: 重置排程停用計時
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/collect-funding-rates.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   collect:
     runs-on: ubuntu-latest
     steps:

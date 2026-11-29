@@ -347,14 +347,22 @@ async function main() {
     symbols("Trade.xyz",   getTradexyzFundingRates),
   ]);
 
-  await collectOkx(okx);
-  await collectBitget(bitget);
-  await collectMexc(mexc);
-  await collectGate(gate);
-  await collectHtx(htx);
-  await collectKucoin(kucoin);
-  await collectHyperliquid(hl);
-  await collectTradexyz(tradexyz);
+  // 各交易所限流互相獨立 → 交易所之間並行；單一交易所內仍循序並保留 DELAY
+  const jobs: Array<[string, () => Promise<void>]> = [
+    ["OKX",         () => collectOkx(okx)],
+    ["Bitget",      () => collectBitget(bitget)],
+    ["MEXC",        () => collectMexc(mexc)],
+    ["Gate.io",     () => collectGate(gate)],
+    ["HTX",         () => collectHtx(htx)],
+    ["KuCoin",      () => collectKucoin(kucoin)],
+    ["Hyperliquid", () => collectHyperliquid(hl)],
+    ["Trade.xyz",   () => collectTradexyz(tradexyz)],
+  ];
+  const results = await Promise.allSettled(jobs.map(([, run]) => run()));
+  const failed = results.flatMap((r, i) =>
+    r.status === "rejected" ? [`${jobs[i][0]}: ${(r.reason as Error)?.message ?? r.reason}`] : []
+  );
+  if (failed.length) console.error(`\n失敗的交易所:\n  ${failed.join("\n  ")}`);
 
   // 清理超過 30 天的舊資料（max window = 30d，不需要保留更多）
   const cutoff = Date.now() - 30 * 86_400_000;
@@ -363,6 +371,7 @@ async function main() {
 
   const elapsed = Math.round((Date.now() - startedAt) / 1000);
   console.log(`✓ 完成，耗時 ${Math.floor(elapsed / 60)}m ${elapsed % 60}s`);
+  if (failed.length) process.exit(1);
 }
 
 main().catch((e) => {
