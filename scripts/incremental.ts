@@ -36,22 +36,30 @@ async function getLatestTimes(exchange: string, symbols: string[]): Promise<Map<
   return getLatestFundingTimes(db, exchange, symbols);
 }
 
-async function insertBatch(
-  records: FundingRecord[]
-) {
-  if (!records.length) return 0;
-  const CHUNK = 100;
-  for (let i = 0; i < records.length; i += CHUNK) {
-    const chunk = records.slice(i, i + CHUNK);
-    await db.batch(
-      chunk.map((r) => ({
-        sql: `INSERT OR IGNORE INTO funding_rates (symbol, exchange, rate, funding_time) VALUES (?, ?, ?, ?)`,
-        args: [r.symbol, r.exchange, r.rate, r.fundingTime],
-      }))
-    );
-  }
-  await syncLatestFundingTimes(db, records);
-  return records.length;
+// 交易所之間並行抓取，但 DB 寫入必須串行，否則 Turso 會回 SQLITE_BUSY
+let writeQueue: Promise<unknown> = Promise.resolve();
+function serialized<T>(fn: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(fn, fn);
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+function insertBatch(records: FundingRecord[]): Promise<number> {
+  if (!records.length) return Promise.resolve(0);
+  return serialized(async () => {
+    const CHUNK = 100;
+    for (let i = 0; i < records.length; i += CHUNK) {
+      const chunk = records.slice(i, i + CHUNK);
+      await db.batch(
+        chunk.map((r) => ({
+          sql: `INSERT OR IGNORE INTO funding_rates (symbol, exchange, rate, funding_time) VALUES (?, ?, ?, ?)`,
+          args: [r.symbol, r.exchange, r.rate, r.fundingTime],
+        }))
+      );
+    }
+    await syncLatestFundingTimes(db, records);
+    return records.length;
+  });
 }
 
 function startOf(latest: number | undefined): number {
