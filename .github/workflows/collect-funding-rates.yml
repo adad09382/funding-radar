@@ -2,8 +2,13 @@ name: Collect Funding Rates
 
 on:
   schedule:
-    - cron: "0 */4 * * *"   # 每 4 小時補齊一次，自動回補缺口
-  workflow_dispatch:          # 手動觸發
+    - cron: "10 0,8,16 * * *"   # UTC 00:10/08:10/16:10，對齊 8h 結算點後 10 分鐘；歷史 API 會補齊 1h/4h 幣種
+  workflow_dispatch:              # 手動觸發
+
+# 同一時間只跑一個，避免重疊寫入
+concurrency:
+  group: collect-funding-rates
+  cancel-in-progress: false
 
 jobs:
   # 公開 repo 60 天沒有 commit，GitHub 會自動停用排程。

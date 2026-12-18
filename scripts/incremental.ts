@@ -44,26 +44,42 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+// 單次 run 的實際新增筆數上限：超過就中止，避免額度被意外燒光（可用環境變數調整）
+const MAX_ROWS_PER_RUN = Number(process.env.MAX_ROWS_PER_RUN ?? 200_000);
+let insertedThisRun = 0;
+// 部分收集函式會 catch 掉 insertBatch 的錯誤，所以另用旗標，由 main 最後統一判定失敗
+let capReached = false;
+
+// 回傳「實際新增」筆數（INSERT OR IGNORE 被忽略的不算）
 function insertBatch(records: FundingRecord[]): Promise<number> {
   if (!records.length) return Promise.resolve(0);
   return serialized(async () => {
+    if (insertedThisRun >= MAX_ROWS_PER_RUN) {
+      capReached = true;
+      throw new Error(`已達單次寫入上限 ${MAX_ROWS_PER_RUN} 筆，中止`);
+    }
+    let inserted = 0;
     const CHUNK = 100;
     for (let i = 0; i < records.length; i += CHUNK) {
       const chunk = records.slice(i, i + CHUNK);
-      await db.batch(
+      const results = await db.batch(
         chunk.map((r) => ({
           sql: `INSERT OR IGNORE INTO funding_rates (symbol, exchange, rate, funding_time) VALUES (?, ?, ?, ?)`,
           args: [r.symbol, r.exchange, r.rate, r.fundingTime],
         }))
       );
+      inserted += results.reduce((sum, r) => sum + r.rowsAffected, 0);
     }
     await syncLatestFundingTimes(db, records);
-    return records.length;
+    insertedThisRun += inserted;
+    return inserted;
   });
 }
 
+// 起點不早於 7 天前：長期停機後只補最近一段，避免寫入隨後就會被清理（30 天）掉的舊資料
 function startOf(latest: number | undefined): number {
-  return latest !== undefined ? latest + 1 : Date.now() - NEW_SYMBOL_LOOKBACK;
+  const floor = Date.now() - NEW_SYMBOL_LOOKBACK;
+  return latest !== undefined ? Math.max(latest + 1, floor) : floor;
 }
 
 // ─── OKX ─────────────────────────────────────────────────────────────────────
@@ -370,6 +386,7 @@ async function main() {
   const failed = results.flatMap((r, i) =>
     r.status === "rejected" ? [`${jobs[i][0]}: ${(r.reason as Error)?.message ?? r.reason}`] : []
   );
+  if (capReached) failed.push(`已達單次寫入上限 ${MAX_ROWS_PER_RUN} 筆，部分資料未寫入（下次 run 會接續補）`);
   if (failed.length) console.error(`\n失敗的交易所:\n  ${failed.join("\n  ")}`);
 
   // 清理超過 30 天的舊資料（max window = 30d，不需要保留更多）
@@ -378,6 +395,7 @@ async function main() {
   console.log(`\n清理: ${del.rowsAffected} 筆 (>30天)`);
 
   const elapsed = Math.round((Date.now() - startedAt) / 1000);
+  console.log(`實際新增 ${insertedThisRun} 筆（上限 ${MAX_ROWS_PER_RUN}），清理 ${del.rowsAffected} 筆`);
   console.log(`✓ 完成，耗時 ${Math.floor(elapsed / 60)}m ${elapsed % 60}s`);
   if (failed.length) process.exit(1);
 }

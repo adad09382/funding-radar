@@ -22,8 +22,10 @@ function ft(url: string, init?: RequestInit): Promise<Response> {
   return fetch(url, { ...init, signal: ctrl.signal }).finally(() => clearTimeout(t));
 }
 
+// 起點不早於 7 天前，與 scripts/incremental.ts 一致：停機後只補最近一段
 function since(latest: number | undefined): number {
-  return latest !== undefined ? latest + 1 : Date.now() - NEW_SYMBOL_LOOKBACK;
+  const floor = Date.now() - NEW_SYMBOL_LOOKBACK;
+  return latest !== undefined ? Math.max(latest + 1, floor) : floor;
 }
 
 async function upsert(records: FundingRecord[]) {
