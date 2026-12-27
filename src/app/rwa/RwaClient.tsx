@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import type { Exchange, FundingRate } from "@/lib/types";
 import { RWA_ASSETS, RWA_EXCHANGES, getRWASymbol, type RWACategory } from "@/lib/types";
 import { getBinanceFundingRates } from "@/lib/exchanges/binance";
@@ -38,11 +38,24 @@ const CATEGORY_CHIP: Record<RWACategory, string> = {
 
 type SortDir = "desc" | "asc";
 
+const subscribeNoop = () => () => {};
+
 export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
   const [rates, setRates] = useState<FundingRate[]>(serverRates);
   const [clientLoading, setClientLoading] = useState(true);
   const [sortExchange, setSortExchange] = useState<Exchange | null>(null);
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+
+  // 倒數依賴目前時間，伺服器與瀏覽器必然不同：hydration 完成後換成瀏覽器算出的值
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false);
+
+  // 排序會讓分組表格換成單一表格，鍵盤操作時把焦點放回同一個欄位
+  const refocus = useRef<Exchange | null>(null);
+  useEffect(() => {
+    if (!refocus.current) return;
+    document.querySelector<HTMLElement>(`th[data-exchange="${refocus.current}"]`)?.focus();
+    refocus.current = null;
+  }, [sortExchange, sortDir]);
 
   useEffect(() => {
     Promise.allSettled([getBinanceFundingRates(), getBybitFundingRates()]).then(
@@ -104,6 +117,15 @@ export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
             <TableHead
               key={ex}
               onClick={() => handleExchangeClick(ex)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" && e.key !== " ") return;
+                e.preventDefault();
+                refocus.current = ex;
+                handleExchangeClick(ex);
+              }}
+              tabIndex={0}
+              data-exchange={ex}
+              aria-sort={active ? (sortDir === "desc" ? "descending" : "ascending") : undefined}
               className={`cursor-pointer select-none transition-colors ${
                 active
                   ? "bg-zinc-800/60 text-white"
@@ -112,7 +134,7 @@ export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
             >
               <div className="flex items-center gap-1 whitespace-nowrap">
                 <ExchangeBadge exchange={ex} />
-                <span className="text-xs">
+                <span className="text-xs" aria-hidden="true">
                   {active
                     ? <span className="text-zinc-300">{sortDir === "desc" ? "↓" : "↑"}</span>
                     : <span className="text-zinc-400">⇅</span>
@@ -137,7 +159,7 @@ export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
   }) {
     return (
       <TableRow key={rowKey} className="border-zinc-800 hover:bg-zinc-900/50">
-        <TableCell>
+        <TableCell role="rowheader">
           <div className="flex items-start gap-2">
             <div>
               <div className="font-bold text-white text-sm">{asset.name}</div>
@@ -161,7 +183,11 @@ export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
               {r ? (
                 <div>
                   <RateCell rate={r.rate} />
-                  <div className="text-xs text-zinc-500 font-mono mt-0.5">
+                  <div
+                    key={hydrated ? "client" : "server"}
+                    suppressHydrationWarning
+                    className="text-xs text-zinc-500 font-mono mt-0.5"
+                  >
                     {formatCountdown(r.nextFundingTime)}
                   </div>
                   {asset.symbolOverride?.[ex] && (
@@ -184,7 +210,7 @@ export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
     <div className="p-6">
       <div className="mb-6">
         <div className="flex items-baseline gap-3 mb-1">
-          <h1 className="text-xl font-bold">RWA 專區</h1>
+          <h1 id="rwa-title" className="text-xl font-bold">RWA 專區</h1>
           {sortExchange && (
             <span className="text-xs text-zinc-500">
               依{" "}
@@ -214,7 +240,7 @@ export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
 
       {flatSorted ? (
         <div className="rounded-lg border border-zinc-800 overflow-x-auto">
-          <Table className="min-w-max">
+          <Table className="min-w-max" aria-labelledby="rwa-title">
             <TableHeader>
               <TableRow className="border-zinc-800 hover:bg-transparent">
                 <TableHead className="text-zinc-400 w-44">資產</TableHead>
@@ -234,11 +260,11 @@ export function RwaClient({ serverRates }: { serverRates: FundingRate[] }) {
           if (!assets?.length) return null;
           return (
             <div key={cat} className="mb-8">
-              <h2 className="text-sm font-semibold text-zinc-400 mb-2 uppercase tracking-wider">
+              <h2 id={`rwa-${cat}`} className="text-sm font-semibold text-zinc-400 mb-2 uppercase tracking-wider">
                 {CATEGORY_LABEL[cat]}
               </h2>
               <div className="rounded-lg border border-zinc-800 overflow-x-auto">
-                <Table className="min-w-max">
+                <Table className="min-w-max" aria-labelledby={`rwa-${cat}`}>
                   <TableHeader>
                     <TableRow className="border-zinc-800 hover:bg-transparent">
                       <TableHead className="text-zinc-400 w-44">資產</TableHead>

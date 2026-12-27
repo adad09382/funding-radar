@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useMemo, useEffect } from "react";
+import { useState, useTransition, useMemo, useEffect, useId } from "react";
 import { ExchangeBadge } from "@/components/ExchangeBadge";
 import { LoadingOverlay } from "@/components/LoadingOverlay";
 import type { StableAsset } from "@/lib/types";
@@ -26,21 +26,34 @@ for (const a of RWA_ASSETS) {
 
 function Hint({ text }: { text: string }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const descId = useId();
+
+  function show(e: React.SyntheticEvent<HTMLElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    setPos({ x: r.left, y: r.top });
+  }
 
   return (
     <>
       <span
         className="ml-1 align-middle text-zinc-600 hover:text-zinc-400 cursor-help select-none inline-block"
-        onMouseEnter={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setPos({ x: r.left, y: r.top });
-        }}
+        role="note"
+        tabIndex={0}
+        aria-describedby={descId}
+        onMouseEnter={show}
         onMouseLeave={() => setPos(null)}
+        onFocus={show}
+        onBlur={() => setPos(null)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setPos(null);
+        }}
       >
         ⓘ
       </span>
+      <span id={descId} hidden>{text}</span>
       {pos && (
         <div
+          role="tooltip"
           className="fixed z-50 w-56 rounded-lg bg-zinc-900 border border-zinc-700 px-3 py-2 text-[11px] text-zinc-300 leading-relaxed shadow-xl pointer-events-none"
           style={{
             left: Math.min(pos.x, (typeof window !== "undefined" ? window.innerWidth : 800) - 240),
@@ -132,6 +145,8 @@ export function StableClient({ initialWindow }: Props) {
   }, [rawAssets, sort]);
 
   function onWindow(w: WindowDay) {
+    // 用 aria-disabled 而非 disabled，鍵盤焦點才不會在載入時遺失
+    if (pending) return;
     setActiveWindow(w);
     startTransition(async () => {
       const res = await fetch(`/api/stable?window=${w}`);
@@ -150,7 +165,7 @@ export function StableClient({ initialWindow }: Props) {
     <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold">穩定費率</h1>
+          <h1 id="stable-title" className="text-xl font-bold">穩定費率</h1>
           <p className="text-xs text-zinc-500 mt-0.5">費率持續穩定的標的，適合長期期現套利。</p>
         </div>
 
@@ -160,7 +175,8 @@ export function StableClient({ initialWindow }: Props) {
             <button
               key={w}
               onClick={() => onWindow(w)}
-              disabled={pending}
+              aria-disabled={pending}
+              aria-pressed={activeWindow === w}
               className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
                 activeWindow === w
                   ? "bg-zinc-100 text-zinc-900"
@@ -175,12 +191,13 @@ export function StableClient({ initialWindow }: Props) {
       </div>
 
       {/* 排序切換 */}
-      <div className="flex gap-1.5 items-center">
-        <span className="text-xs text-zinc-500">排序：</span>
+      <div role="group" aria-labelledby="stable-sort-label" className="flex gap-1.5 items-center">
+        <span id="stable-sort-label" className="text-xs text-zinc-500">排序：</span>
         {(["yield", "consistent", "recent"] as SortMode[]).map((s) => (
           <button
             key={s}
             onClick={() => setSort(s)}
+            aria-pressed={sort === s}
             className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
               sort === s
                 ? "bg-zinc-700 text-zinc-100"
@@ -194,7 +211,7 @@ export function StableClient({ initialWindow }: Props) {
 
       {/* 表格 */}
       <div className="rounded-lg border border-zinc-800 overflow-auto">
-        <table className="w-full text-sm">
+        <table className="w-full text-sm" aria-labelledby="stable-title">
           <thead>
             <tr className="border-b border-zinc-800">
               <th className="text-left py-2.5 px-3 text-xs font-medium text-zinc-400">#</th>
@@ -264,7 +281,7 @@ export function StableClient({ initialWindow }: Props) {
                 className="border-b border-zinc-800/60 hover:bg-zinc-900/50"
               >
                 <td className="py-2 px-3 text-zinc-600 text-xs">{i + 1}</td>
-                <td className="py-2 px-3">
+                <td role="rowheader" className="py-2 px-3">
                   <span className="font-mono font-bold text-white">{a.symbol}</span>
                   {RWA_MAP.has(a.symbol) && (() => {
                     const { label, cls } = RWA_CATEGORY_LABEL[RWA_MAP.get(a.symbol)!];

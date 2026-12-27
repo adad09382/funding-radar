@@ -66,7 +66,7 @@ export function ArbitrageClient({ serverRates }: { serverRates: FundingRate[] })
     {clientLoading && <LoadingOverlay message="載入 Binance · Bybit 費率中…" />}
     <div className="p-6">
       <div className="mb-4 flex items-baseline gap-3">
-        <h1 className="text-xl font-bold">套利機會排行</h1>
+        <h1 id="arbitrage-title" className="text-xl font-bold">套利機會排行</h1>
         <span className="text-sm text-zinc-500">
           {opportunities.length} 個機會 · 按年化收益排序
         </span>
@@ -76,7 +76,7 @@ export function ArbitrageClient({ serverRates }: { serverRates: FundingRate[] })
       </p>
 
       <div className="rounded-lg border border-zinc-800 overflow-auto">
-        <Table>
+        <Table aria-labelledby="arbitrage-title">
           <TableHeader>
             <TableRow className="border-zinc-800 hover:bg-transparent">
               <TableHead className="text-zinc-400 w-8">#</TableHead>
@@ -91,7 +91,7 @@ export function ArbitrageClient({ serverRates }: { serverRates: FundingRate[] })
             {opportunities.slice(0, 100).map((op, i) => (
               <TableRow key={`${op.symbol}-${i}`} className="border-zinc-800 hover:bg-zinc-900/50">
                 <TableCell className="text-zinc-600 text-sm">{i + 1}</TableCell>
-                <TableCell className="font-mono font-bold text-white">{op.symbol}</TableCell>
+                <TableCell role="rowheader" className="font-mono font-bold text-white">{op.symbol}</TableCell>
                 <TableCell>
                   <div className="flex items-center gap-2">
                     <ExchangeBadge exchange={op.longExchange} />
